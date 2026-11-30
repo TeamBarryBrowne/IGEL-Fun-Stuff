@@ -1,5 +1,11 @@
 # IGEL Log Parser changelog
 
+## 1.0.3 (2026-11-30)
+
+- **Search the whole report.** Use the search box in the report header, or open the new **Search** tab, to find matches across findings, timeline events and parsed log records at once. Words match in any order and word endings are ignored, so "licensing" also finds "license" and "licence". Common words such as "issue" are skipped, and quoted text matches an exact phrase. The search boxes in each view use the same matching.
+- **Ignore item types you don't need.** Choose **Ignore this type** on a finding, timeline event or log record to hide every item of that type across the report. An **Undo** notice appears right away, and the ignored-types link lets you show any type again. The list is saved in your browser and applies to later analyses; exports still include everything.
+- **See the exact source file for every event.** Findings, timeline events, parsed records, event details and management activity now show the full source as archive › path · line, instead of only the file name.
+
 ## [1.0.2](https://github.com/rasmusoli/IGEL-Fun-Stuff/releases/tag/igel-log-parser-v1.0.2) (2026-11-26)
 
 - **Compare devices now groups settings in UMS, too.** Select two devices from one combined support ZIP and expand setting paths such as **CWA → Module → VirtualDriver** or **Devices → Hotplug**. Search covers all retained observations, and large groups page independently.

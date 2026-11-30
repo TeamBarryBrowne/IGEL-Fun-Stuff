@@ -1,5 +1,11 @@
 # IGEL Log Parser changelog
 
+## 1.0.4 (2026-11-30)
+
+- **Check a symptom.** The Overview has a new **Check a symptom** panel with buttons such as **Licensing**, **Login / authentication**, **Network** and **Time sync**. Each button shows how many findings, timeline events and log records match in the current scope. Click one to see those items, each with its source file, on the **Search** tab; **See all** keeps the symptom filter in the Findings, Timeline and Parsed records views.
+- A symptom matches an item when any of its keywords matches. Words inside one keyword must all appear, in any order, and word endings are ignored. Matching is by keyword, so review results before drawing conclusions.
+- **Make the symptoms your own.** Choose **Edit symptoms** to rename a symptom, change its keywords, remove it or add your own, such as **Printing**. Changes are saved in your browser, and you can restore the starter symptoms at any time.
+
 ## 1.0.3 (2026-11-30)
 
 - **Search the whole report.** Use the search box in the report header, or open the new **Search** tab, to find matches across findings, timeline events and parsed log records at once. Words match in any order and word endings are ignored, so "licensing" also finds "license" and "licence". Common words such as "issue" are skipped, and quoted text matches an exact phrase. The search boxes in each view use the same matching.

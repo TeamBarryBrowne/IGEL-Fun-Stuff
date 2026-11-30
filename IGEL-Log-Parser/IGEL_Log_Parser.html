@@ -61,6 +61,13 @@
 @media(max-width:700px){.comparison-device-pair{grid-template-columns:1fr}.comparison-mode-toggle button{flex:1 1 220px}}
 .device-comparison-tree{display:grid;gap:8px;margin:14px 0}.device-comparison-group{border:1px solid var(--line);border-radius:7px;background:#fff;overflow:hidden}.device-comparison-group>summary{display:flex;align-items:center;gap:10px;min-height:46px;padding:10px 14px;font-weight:650;cursor:pointer;list-style-position:inside}.device-comparison-group>summary:hover{background:#f1f6f5}.comparison-group-count{margin-left:auto;color:var(--muted);font-size:14px;font-weight:400}.device-comparison-group-body{padding:10px 12px 14px 22px;border-top:1px solid var(--line)}.device-comparison-group-body>.device-comparison-group{margin:8px 0}.device-comparison-group-body>.comparison-scroll{margin-top:8px}.comparison-group-table{min-width:760px}.comparison-group-table th:first-child{min-width:190px}.exact-comparison-key{font-weight:400;overflow-wrap:anywhere}.copy-comparison-key{min-height:34px;margin-top:5px;padding:4px 8px;font-size:13px}.comparison-empty-value{font-style:italic;color:#604b16;background:#fff5d9}
 .comparison-group-table tbody th{text-transform:none}.comparison-group-table .exact-comparison-key{text-transform:none}
+.global-search{min-width:220px;max-width:300px;flex:1 1 220px}.report-heading-actions{flex-wrap:wrap}
+.source-files .source-file{display:block;overflow-wrap:anywhere}.source-file .context-label{display:inline;margin-right:4px}.finding-actions .source-link{overflow-wrap:anywhere}
+button.link.ignore-type{font-size:14px;color:var(--muted);min-height:36px}button.link.ignore-type:hover{color:var(--red)}.row-ignore{display:block;margin-top:6px}
+.ignored-type-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}.ignored-type-row:last-child{border-bottom:0}
+.search-section{margin-bottom:20px}.search-section .pager{padding:12px 18px}
+@media(max-width:600px){.global-search{max-width:none;flex-basis:100%}}
+@media print{.ignore-type,.row-ignore,.global-search,.ignore-notice{display:none!important}}
 </style>
 </head>
 <body>
@@ -15237,7 +15244,7 @@ function mountLogReview(root, model) {
     index.snapshots.push(snapshot);
     if(snapshot.snapshotId===snapshot.snapshotId && !index.byId.has(snapshot.snapshotId))index.byId.set(snapshot.snapshotId,snapshot);
   }
-  let findingGroupsScope = String(state.scope || ''), findingGroupsCache = null;
+  let findingGroupsScope = String(state.scope || ''), findingGroupsCache = null, ignoredFindingCount = 0;
   const findingSearchTextByGroup = new WeakMap();
   const normalizedEventSearchTextByEvent = new WeakMap();
   const timelineSearchTextByEvent = new WeakMap();
@@ -15306,7 +15313,10 @@ function mountLogReview(root, model) {
     activateFindingGroupsScope(scopeKey);
     if(findingGroupsCache!==null){groups=findingGroupsCache;return groups;}
     const map = new Map();
-    for (const f of allFindings.filter(inScope)) {
+    ignoredFindingCount = 0;
+    for (const f of allFindings) {
+      if (!inScope(f)) continue;
+      if (isIgnoredFinding(f)) { ignoredFindingCount++; continue; }
       // Group presentation only. Captures, identities, severity and state stay separate.
       const key = JSON.stringify([f.id,f.title,f.device,f.environmentId,f.umsEnvironmentId,f.captureId,f.subjectScope,f.severity,f.state,f.healthEffect,f.appliesToAnalyzedDevices]);
       if (!map.has(key)) map.set(key,{...f,items:[]});
@@ -15334,7 +15344,7 @@ function mountLogReview(root, model) {
   function timelineSearchText(event) {
     const cached=timelineSearchTextByEvent.get(event);
     if(cached!==undefined)return cached;
-    const value=[event.title,event.description,event.device,event.category,event.timestamp].join(' ').toLowerCase();
+    const value=[event.title,event.description,event.device,event.category,event.timestamp,event.eventType,event.ruleId,event.process,...arr(event.sourceRefs).flatMap(ref=>[ref?.archive,ref?.path,ref?.excerpt])].join(' ').toLowerCase();
     timelineSearchTextByEvent.set(event,value);
     return value;
   }
@@ -15347,7 +15357,7 @@ function mountLogReview(root, model) {
     const refs = g.items.flatMap(f=>arr(f.evidence)).filter(e=>e?.path);
     const sourceFiles = unique(refs.map(e=>JSON.stringify([e.archive,e.path])));
     const first = refs[0];
-    const sourceLabel = first?.path.split('/').pop().replace(/@.*(?=\.journal$)/,'');
+    const sourceLabel = first ? [first.archive,first.path].filter(Boolean).join(' › ') : '';
     const sourcePosition = first ? location(first).replace(/ · byte \d+/,'') : '';
     const excerpt = String(first?.excerpt || '').replace(/\s+/g,' ').trim();
     const assessment = assessments[0] || '';
@@ -15358,8 +15368,9 @@ function mountLogReview(root, model) {
     const shownNext=next.slice(0,compact?2:3);
     const rowAssessment=assessments.length>1?(compact?`<span class="row-assessment">${assessments.length} distinct assessments across this group; see finding details.</span>`:''):assessment?`<span class="row-assessment">${esc(compact && assessment.length>260?assessment.slice(0,260)+'… [assessment shortened]':assessment)}</span>`:'';
     const excerptLimit=compact?180:420;
-    const sourceShortcut=first?`<button class="link source-link" data-action="finding-source" data-value="${g.rowId}" aria-label="Open source excerpt: ${esc(first.path)} · ${esc(sourcePosition)}">Open source excerpt · ${esc(sourceLabel)} · ${esc(sourcePosition)}${sourceFiles.length>1?` · ${sourceFiles.length} files`:''} ↗</button>`:'';
-    return `<article class="finding-card${compact?' finding-card-compact':''}">${sourceShortcut?`<div class="finding-actions">${sourceShortcut}</div>`:''}<button class="finding-row${compact?' finding-row-compact':''}" data-action="finding" data-value="${g.rowId}">${badge(g.severity)}<span class="row-main"><strong>${esc(g.title)}</strong><span class="row-sub">${sub.filter(Boolean).map(esc).join(' · ')}${g.confidence?' · '+esc(unique(g.items.map(f=>f.confidence)).join(' / '))+' confidence':''}</span>${rowAssessment}${affected}${excerpt?`<span class="row-excerpt">${esc(excerpt.length>excerptLimit?excerpt.slice(0,excerptLimit)+'… [excerpt shortened]':excerpt)}</span>`:''}${next.length?`<span class="row-next"><span class="context-label">Next ${next.length===1?'check':'checks'}</span>${shownNext.map(x=>`<span class="next-item">${esc(x)}</span>`).join('')}${next.length>shownNext.length?`<span class="small muted">+ ${next.length-shownNext.length} more in details</span>`:''}</span>`:''}<span class="row-detail-link">Review details ↗</span></span></button></article>`;
+    const sourceShortcut=first?`<button class="link source-link" data-action="finding-source" data-value="${g.rowId}" aria-label="Open source excerpt: ${esc(sourceLabel)} · ${esc(sourcePosition)}">Source file: ${esc(sourceLabel)} · ${esc(sourcePosition)}${sourceFiles.length>1?` · +${sourceFiles.length-1} more file${sourceFiles.length===2?'':'s'}`:''} ↗</button>`:'';
+    const actions=sourceShortcut+ignoreButton(findingTypeKey(g),g.title);
+    return `<article class="finding-card${compact?' finding-card-compact':''}">${actions?`<div class="finding-actions">${actions}</div>`:''}<button class="finding-row${compact?' finding-row-compact':''}" data-action="finding" data-value="${g.rowId}">${badge(g.severity)}<span class="row-main"><strong>${esc(g.title)}</strong><span class="row-sub">${sub.filter(Boolean).map(esc).join(' · ')}${g.confidence?' · '+esc(unique(g.items.map(f=>f.confidence)).join(' / '))+' confidence':''}</span>${rowAssessment}${affected}${excerpt?`<span class="row-excerpt">${esc(excerpt.length>excerptLimit?excerpt.slice(0,excerptLimit)+'… [excerpt shortened]':excerpt)}</span>`:''}${next.length?`<span class="row-next"><span class="context-label">Next ${next.length===1?'check':'checks'}</span>${shownNext.map(x=>`<span class="next-item">${esc(x)}</span>`).join('')}${next.length>shownNext.length?`<span class="small muted">+ ${next.length-shownNext.length} more in details</span>`:''}</span>`:''}<span class="row-detail-link">Review details ↗</span></span></button></article>`;
   }
   function pagination(length) {
     if (length <= PAGE) return '';
@@ -15378,12 +15389,69 @@ function mountLogReview(root, model) {
     return {items:items.slice(start,start+size),pager};
   }
   function search(placeholder) { return `<input class="search" type="search" id="review-search" aria-label="${esc(placeholder)}" placeholder="${esc(placeholder)}" value="${esc(state.query)}">`; }
+  // Words match in any order; endings are trimmed so "licensing" also finds "license". Quoted text is matched exactly.
+  const SEARCH_STOP_WORDS = new Set(['a','an','and','or','the','of','for','with','in','on','to','issue','issues','problem','problems']);
+  const SEARCH_SPELLINGS = [['licens','licenc']];
+  function stemSearchWord(word) {
+    const trimmed=word.replace(/(?:ing|ed|es|s|e)$/,'');
+    return trimmed.length>=4?trimmed:word;
+  }
+  function parseSearchTerms(query) {
+    const quoted=[],words=[],skipped=[];
+    String(query || '').toLowerCase().replace(/"([^"]*)"|(\S+)/g,(match,phrase,word)=>{
+      if(phrase!==undefined){if(phrase.trim())quoted.push([phrase.trim()]);return match;}
+      const bare=word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'') || word;
+      if(SEARCH_STOP_WORDS.has(bare)){skipped.push(bare);return match;}
+      const stem=stemSearchWord(bare),alternatives=[stem];
+      for(const spellings of SEARCH_SPELLINGS)for(const from of spellings)if(stem.includes(from))for(const to of spellings)if(to!==from)alternatives.push(stem.replace(from,to));
+      words.push(alternatives);
+      return match;
+    });
+    if(!quoted.length && !words.length && skipped.length)return {terms:skipped.map(word=>[stemSearchWord(word)]),skipped:[]};
+    return {terms:[...quoted,...words],skipped};
+  }
+  let searchTerms = [], searchSkippedWords = [];
   function setSearchQuery(value) {
     state.query=String(value ?? '');
-    normalizedSearchQuery=state.query.toLowerCase();
+    normalizedSearchQuery=state.query.trim().toLowerCase();
+    ({terms:searchTerms,skipped:searchSkippedWords}=parseSearchTerms(state.query));
   }
-  const matches = (value) => !normalizedSearchQuery || String(value).toLowerCase().includes(normalizedSearchQuery);
-  const matchesNormalizedSearchText = value => !normalizedSearchQuery || value.includes(normalizedSearchQuery);
+  const textMatchesTerms = value => searchTerms.every(alternatives=>alternatives.some(term=>value.includes(term)));
+  const matches = (value) => !normalizedSearchQuery || textMatchesTerms(String(value).toLowerCase());
+  const matchesNormalizedSearchText = value => !normalizedSearchQuery || textMatchesTerms(value);
+
+  const IGNORED_TYPES_STORE = 'igel-log-parser.ignored-types.v1';
+  const ignoredTypes = new Map();
+  try { for (const [key,label] of JSON.parse(localStorage.getItem(IGNORED_TYPES_STORE) || '[]')) if (typeof key === 'string' && key) ignoredTypes.set(key,String(label || key)); } catch {}
+  let lastIgnored = null;
+  function ignoredTypesChanged() {
+    try { localStorage.setItem(IGNORED_TYPES_STORE,JSON.stringify([...ignoredTypes])); } catch {}
+    findingGroupsCache=null;finderIndex=null;finderSearchState=null;
+  }
+  const findingTypeKey = f => f?.id ? 'rule:'+f.id : '';
+  const eventTypeKey = e => e?.ruleId || e?.eventType ? 'rule:'+(e.ruleId || e.eventType) : e?.processName ? 'process:'+e.processName : '';
+  const eventTypeLabel = e => e?.ruleId || e?.eventType ? (e.title || words(String(e.eventType || e.ruleId).toLowerCase())) : 'Process '+e?.processName;
+  const isIgnoredFinding = f => ignoredTypes.has(findingTypeKey(f));
+  const isIgnoredEvent = e => ignoredTypes.has(eventTypeKey(e));
+  function ignoreButton(key,label) {
+    if (!key) return '';
+    return `<button class="link ignore-type" data-action="ignore-type" data-value="${esc(key)}" data-label="${esc(label)}" title="Hide every finding and event of this type. Undo from Ignored types.">Ignore this type</button>`;
+  }
+  function ignoredSummary(hidden) {
+    if (!ignoredTypes.size) return '';
+    return ` · ${hidden ? `${hidden.toLocaleString()} hidden by ` : ''}${button('manage-ignored',`${ignoredTypes.size} ignored type${ignoredTypes.size===1?'':'s'}`)}`;
+  }
+  function ignoredTypesBody() {
+    if (!ignoredTypes.size) return '<p>No types are ignored. Use “Ignore this type” on a finding or event to hide it everywhere in the report.</p>';
+    return `<p class="small muted">Ignored types are hidden from the overview, findings, timeline, parsed records and search. Exports still include everything. This list is saved in this browser and applies to future analyses.</p><div class="panel">${[...ignoredTypes].map(([key,label])=>`<div class="ignored-type-row"><span><strong>${esc(label)}</strong><span class="setting-context"><code>${esc(key.replace(/^rule:/,''))}</code></span></span>${button('restore-type','Show again','link',key)}</div>`).join('')}</div><p>${button('restore-all-types','Show all ignored types again')}</p>`;
+  }
+  function sourceFileList(refs,limit=3) {
+    const files=new Map();
+    for (const ref of arr(refs)) if (ref?.path) { const key=JSON.stringify([ref.archive || '',ref.path]); if (!files.has(key)) files.set(key,ref); }
+    if (!files.size) return '';
+    const shown=[...files.values()].slice(0,limit);
+    return `<span class="source-path setting-context source-files">${shown.map(ref=>`<span class="source-file"><span class="context-label">Source file</span> ${ref.archive?`${esc(ref.archive)} › `:''}${esc(ref.path)} · ${esc(location(ref).replace(/ · byte \d+/,''))}</span>`).join('')}${files.size>shown.length?`<span>+ ${files.size-shown.length} more source file${files.size-shown.length===1?'':'s'}</span>`:''}</span>`;
+  }
   const evidenceSearch = value => arr(value).flatMap(e=>e && typeof e==='object'?[e.archive,e.path,e.excerpt,e.ref]:[e]).filter(Boolean).join(' ');
   function sourceSearchText(evidence) {
     let cached=sourceSearchTextByEvidence.get(evidence);
@@ -15699,7 +15767,8 @@ function mountLogReview(root, model) {
     g.items.forEach(f=>arr(f.diagnosticContract?.nextEvidence).forEach(n=>{if(n.collect)recommendations.set(n.id || n.collect,n);}));
     const instances = g.items.length > 1 ? `<section class="detail-section"><h3>Affected items</h3>${g.items.map(f=>lazyTree(f.resourceKey || f.correlationKey || f.incidentId,{state:f.state,firstSeen:f.firstSeen,lastSeen:f.lastSeen,occurrences:f.occurrenceCount ?? f.count,evidence:f.evidence})).join('')}</section>` : '';
     const details = `<dl class="facts">${fact('Scope',scopeLabel(g))}${fact('State',words(g.state))}${fact('Confidence',g.confidence)}${fact('First observed',g.firstSeen ? time(g.firstSeen) : g.sourceClockLabel || 'Time not established')}${fact('Last observed',g.lastSeen ? time(g.lastSeen) : null)}${fact('Resource',g.items.length === 1 ? g.resourceKey || g.correlationKey : null)}${fact('Capture',g.captureId ? arr(model.deviceSnapshots).find(s=>s.snapshotId===g.captureId)?.archive || g.captureId : null)}</dl>`;
-    presentEvidence(g.title,`${assessments.map(a=>`<p class="assessment">${esc(a)}</p>`).join('')}${details}<section class="detail-section"><h3>Evidence</h3><p class="small muted">Sanitized excerpts; consult the original file for full context.</p>${evidenceList(g.items)}</section>${instances}${relatedEpisodes(g)}${relatedContext(g)}${recommendations.size ? `<section class="detail-section"><h3>Next check</h3>${[...recommendations.values()].map(n=>`<p>${esc(n.collect)}</p>`).join('')}</section>` : ''}${lazyTree('Assessment details',g.items.map(f=>({rule:f.id,limitations:f.limitations,diagnosticContract:f.diagnosticContract})))}`,`${badge(g.severity)} ${badge(g.state)}`);
+    const ignoreAction=ignoreButton(findingTypeKey(g),g.title);
+    presentEvidence(g.title,`${ignoreAction?`<div class="source-related-action">${ignoreAction}</div>`:''}${assessments.map(a=>`<p class="assessment">${esc(a)}</p>`).join('')}${details}<section class="detail-section"><h3>Evidence</h3><p class="small muted">Sanitized excerpts; consult the original file for full context.</p>${evidenceList(g.items)}</section>${instances}${relatedEpisodes(g)}${relatedContext(g)}${recommendations.size ? `<section class="detail-section"><h3>Next check</h3>${[...recommendations.values()].map(n=>`<p>${esc(n.collect)}</p>`).join('')}</section>` : ''}${lazyTree('Assessment details',g.items.map(f=>({rule:f.id,limitations:f.limitations,diagnosticContract:f.diagnosticContract})))}`,`${badge(g.severity)} ${badge(g.state)}`);
   }
   function captureForDevice(d) {
     return arr(model.deviceSnapshots).find(s=>s.device===d.name && s.snapshotId===d.selectedSnapshotId) || arr(model.deviceSnapshots).find(s=>s.device===d.name) || d;
@@ -15827,7 +15896,7 @@ function mountLogReview(root, model) {
     const e=arr(value).find(x=>x?.path);
     if(!e)return '';
     const excerpt=typeof e.excerpt==='string'?e.excerpt.replace(/\s+/g,' ').trim():'';
-    return `<div class="inline-evidence">${excerpt?`<code>${esc(excerpt.length>260?excerpt.slice(0,260)+'… [shortened]':excerpt)}</code>`:'<span class="muted small">Excerpt not retained</span>'}<span>${e.archive?esc(e.archive)+' · ':''}${esc(e.path.split('/').pop().replace(/@.*(?=\.journal$)/,''))} · ${esc(location(e).replace(/ · byte \d+/,''))}</span></div>`;
+    return `<div class="inline-evidence">${excerpt?`<code>${esc(excerpt.length>260?excerpt.slice(0,260)+'… [shortened]':excerpt)}</code>`:'<span class="muted small">Excerpt not retained</span>'}<span>Source file: ${e.archive?esc(e.archive)+' › ':''}${esc(e.path)} · ${esc(location(e).replace(/ · byte \d+/,''))}</span></div>`;
   }
   function usbDecisionMappingBasis(records) {
     const bases=unique(arr(records).map(item=>item.identityMappingBasis));
@@ -16009,7 +16078,7 @@ function mountLogReview(root, model) {
     const primaryGroups=active.length?active:groups,otherGroups=groups.filter(g=>!priority(g));
     const primaryItems=primaryGroups.reduce((n,g)=>n+g.items.length,0),otherItems=otherGroups.reduce((n,g)=>n+g.items.length,0);
     const primaryCompact=primaryGroups.length>8 || primaryItems>24,otherCompact=rest>8 || otherItems>24;
-    const summary=`<section class="lead"><span class="eyebrow">Review summary</span><h2>${title}</h2><p>${detail}</p><div class="state-counts">${unique(groups.map(g=>g.state)).map(s=>`<span>${esc(words(s))} <b>${groups.filter(g=>g.state===s).length}</b></span>`).join('')}</div>${selectedDevices.map(d=>{const count=usbGroups(captureForDevice(d)).filter(g=>String(g.action).toLowerCase()==='deny').reduce((n,g)=>n+g.records.length,0);return count?button('device-usb',`${count} USB deny records${selectedDevices.length>1?' · '+d.name:''}`,'link',d.name):'';}).join('')}</section>`;
+    const summary=`<section class="lead"><span class="eyebrow">Review summary</span><h2>${title}</h2><p>${detail}${ignoredSummary(ignoredFindingCount)}</p><div class="state-counts">${unique(groups.map(g=>g.state)).map(s=>`<span>${esc(words(s))} <b>${groups.filter(g=>g.state===s).length}</b></span>`).join('')}</div>${selectedDevices.map(d=>{const count=usbGroups(captureForDevice(d)).filter(g=>String(g.action).toLowerCase()==='deny').reduce((n,g)=>n+g.records.length,0);return count?button('device-usb',`${count} USB deny records${selectedDevices.length>1?' · '+d.name:''}`,'link',d.name):'';}).join('')}</section>`;
     const findingPanel=`<section class="panel" id="overview-findings"><div class="panel-head"><h2>${active.length ? 'Review first' : 'Observations'}</h2>${button('all-findings','Search & filter findings')}</div>${(active.length ? active : groups).map(g=>row(g,primaryCompact)).join('') || empty('No findings in this scope')}</section>`;
     const otherFindings=active.length && rest?`<section class="panel secondary-findings" id="overview-other"><div class="panel-head"><h2>Other observations</h2>${button('other-findings',`${rest} groups`)}</div>${otherGroups.map(g=>row(g,otherCompact)).join('')}</section>`:'';
     const deviceSnapshots=selectedDevices.map(deviceAtAGlance).join(''),deviceSection=deviceSnapshots?`<div class="overview-anchor" id="overview-devices">${deviceSnapshots}</div>`:'';
@@ -16025,7 +16094,7 @@ function mountLogReview(root, model) {
   function findingsView() {
     let values = groups.filter(g => (state.filter === 'all' || state.filter === 'priority' && priority(g) || state.filter === 'other' && !priority(g) || state.filter === 'historical' && /historical|recovered|resolved/.test(g.state)) && (!state.domain || g.scope === state.domain) && matchesNormalizedSearchText(findingSearchText(g)));
     const shown = pageItems(values);
-    return `<div class="toolbar">${search('Search findings, resources or source text')}<select id="finding-filter" aria-label="Finding category">${[['priority','Priority'],['all','All findings'],['other','Other observations'],['historical','Historical / recovered']].map(([v,l])=>option(v,l,state.filter)).join('')}</select><select id="domain-filter" aria-label="Finding source">${option('','All sources',state.domain)}${unique(groups.map(g=>g.scope)).map(v=>option(v,words(v),state.domain)).join('')}</select></div><p class="results-meta" role="status">${values.length} groups · ${values.reduce((n,g)=>n+g.items.length,0)} findings</p><div class="panel">${shown.map(row).join('') || empty('No matching findings',state.filter === 'priority' ? 'Choose All findings to include lower-priority and historical observations.' : 'Try another filter or search term.')}</div>${pagination(values.length)}`;
+    return `<div class="toolbar">${search('Search findings, resources or source text')}<select id="finding-filter" aria-label="Finding category">${[['priority','Priority'],['all','All findings'],['other','Other observations'],['historical','Historical / recovered']].map(([v,l])=>option(v,l,state.filter)).join('')}</select><select id="domain-filter" aria-label="Finding source">${option('','All sources',state.domain)}${unique(groups.map(g=>g.scope)).map(v=>option(v,words(v),state.domain)).join('')}</select></div><p class="results-meta" role="status">${values.length} groups · ${values.reduce((n,g)=>n+g.items.length,0)} findings${ignoredSummary(ignoredFindingCount)}</p><div class="panel">${shown.map(row).join('') || empty('No matching findings',state.filter === 'priority' ? 'Choose All findings to include lower-priority and historical observations.' : 'Try another filter or search term.')}</div>${pagination(values.length)}`;
   }
   function currentDevice() {return devicesByName.get(state.device) || devices[0];}
   function currentCapture() {
@@ -16192,7 +16261,7 @@ function mountLogReview(root, model) {
     const filterDisclosure=hasSettingFilters?`<details class="setting-filter-disclosure"${activeFilters.length?' open':''}><summary>${activeFilters.length?`More filters · ${activeFilters.map(esc).join(' · ')}`:'More filters'}</summary><div class="setting-filter-grid">${profileOptions.length?`<label class="setting-filter"><span>Profile source</span><select id="setting-profile" aria-label="Profile source">${option('','All profile sources',state.profile)}${profileOptions.map(p=>option(p.key,p.label,state.profile)).join('')}</select></label>`:''}${layerOptions.length?selectFilter('setting-layer','Configuration layer',filterState.layer,layerOptions):''}${sourceOptions.length?selectFilter('setting-source','Source file',filterState.source,sourceOptions):''}${namespaceOptions.length>1?selectFilter('setting-namespace','Setting namespace',filterState.namespace,namespaceOptions):''}${multipleKeys.size?`<label class="setting-filter"><span>Multiple values</span><select id="setting-multiple" aria-label="Multiple values">${option('','All values',filterState.multiple?'yes':'')}${option('yes',`Keys with multiple values (${multipleKeys.size})`,filterState.multiple?'yes':'')}</select></label>`:''}</div></details>`:'';
     const filtered = settingIndex.entries.filter(entry=>{
       const profileMatches=!state.profile || (state.settingMode==='definitions' ? entry.definitionProfileKey===state.profile : entry.candidateProfileKeys.includes(state.profile));
-      return profileMatches && (!filterState.layer || entry.setting.layer===filterState.layer) && (!filterState.source || entry.source===filterState.source) && (!filterState.namespace || entry.namespace===filterState.namespace) && (!filterState.multiple || multipleKeys.has(entry.key)) && (!normalizedSearchQuery || entry.search.includes(normalizedSearchQuery));
+      return profileMatches && (!filterState.layer || entry.setting.layer===filterState.layer) && (!filterState.source || entry.source===filterState.source) && (!filterState.namespace || entry.namespace===filterState.namespace) && (!filterState.multiple || multipleKeys.has(entry.key)) && matchesNormalizedSearchText(entry.search);
     }).map(entry=>entry.setting);
     const shown = pageItems(filtered);
     const origin=state.settingReturn;
@@ -16239,7 +16308,10 @@ function mountLogReview(root, model) {
   }
   function eventEvidenceBody(e) {
     const refs=arr(e.sourceRefs).length?e.sourceRefs:e.evidence;
-    return `<p>${esc(e.description || e.message || '')}</p><dl class="facts">${fact('Recorded timestamp',e.timeKnown ? time(e.timestamp) : e.timestampText || e.sourceClockLabel || e.timestamp || 'Not recorded')}${fact('Clock basis',e.sourceClockLabel || e.clockDomain || e.clockType || 'Not established')}${fact('Device / scope',e.device || e.targetDeviceName || e.scope)}${fact('State',e.state)}${fact('Event ID',e.eventId)}${fact('Source', [e.archive,e.path].filter(Boolean).join(' · ') || null)}</dl>${evidenceList(refs)}${lazyTree('Event details',e)}`;
+    const sourceRef=e.path?e:arr(refs).find(ref=>ref?.path);
+    const sourceFile=sourceRef?[[sourceRef.archive,sourceRef.path].filter(Boolean).join(' › '),location(sourceRef)].join(' · '):null;
+    const ignoreAction=ignoreButton(eventTypeKey(e),eventTypeLabel(e));
+    return `${ignoreAction?`<div class="source-related-action">${ignoreAction}</div>`:''}<p>${esc(e.description || e.message || '')}</p><dl class="facts">${fact('Recorded timestamp',e.timeKnown ? time(e.timestamp) : e.timestampText || e.sourceClockLabel || e.timestamp || 'Not recorded')}${fact('Clock basis',e.sourceClockLabel || e.clockDomain || e.clockType || 'Not established')}${fact('Device / scope',e.device || e.targetDeviceName || e.scope)}${fact('State',e.state)}${fact('Event ID',e.eventId)}${fact('Source file',sourceFile)}</dl>${evidenceList(refs)}${lazyTree('Event details',e)}`;
   }
   function finderEvidenceFor(item) {
     if(Array.isArray(item))return collectEvidence(item.map(finderEvidenceFor));
@@ -16324,7 +16396,7 @@ function mountLogReview(root, model) {
       }
     }
     for(const event of arr(model.normalizedEvents)){
-      if(!finderInScope(event))continue;
+      if(!finderInScope(event) || isIgnoredEvent(event))continue;
       const evidence=finderEvidenceFor(event),source=evidence[0];
       const fields=[event.eventId==null?'':`${typeof event.eventId} ${event.eventId}`,event.eventType,event.processName,event.message,event.description,event.device,event.archive,event.path,...evidence.flatMap(e=>[e.archive,e.path,e.excerpt])];
       add('event',event,event.eventType || event.processName || 'Normalized event',scopeLabel(event),fields,source,{},evidence);
@@ -16921,27 +16993,64 @@ function mountLogReview(root, model) {
     const comparisonModes=state.config==='compare'&&!allProfiles?`<div class="comparison-mode-toggle" role="group" aria-label="Comparison type"><button type="button" data-action="compare-mode" data-value="captures"${state.compareMode==='captures'?' aria-pressed="true"':''}>Compare captures · same device</button><button type="button" data-action="compare-mode" data-value="devices"${state.compareMode==='devices'?' aria-pressed="true"':''}>Compare devices</button></div>`:'';
     return header+`<div class="segmented">${modes.map(([v,l])=>`<button data-action="config" data-value="${v}" aria-pressed="${state.config===v}">${l}</button>`).join('')}</div>${comparisonModes}${state.config === 'settings' ? settingsView(capture) : state.config === 'profiles' ? profilesView(capture) : state.config === 'details' ? deviceDetails(capture) : comparisonView()}`;
   }
-  function timelineView() {
-    currentEvents=[];
-    for(const event of arr(model.diagnosticTimeline?.events))if(inScope(event) && matchesNormalizedSearchText(timelineSearchText(event)))currentEvents.push(event);
-    const shown=pageItems(currentEvents);
-    return `<div class="toolbar">${search('Search events')}</div><p class="results-meta" role="status">${currentEvents.length} retained events${model.diagnosticTimeline?.truncated ? ' · timeline capped by the parser' : ''}. Times retain their source offset; events without a comparable time are not placed on a common clock.</p><div class="panel table-scroll"><table class="timeline-table"><thead><tr><th>Recorded time</th><th>Event & recorded detail</th><th>Scope / state</th></tr></thead><tbody>${shown.map((e,i)=>`<tr><td>${esc(e.timeKnown ? time(e.timestamp) : e.sourceClockLabel || e.uptime || 'Time not established')}</td><td>${button('event',e.title || e.eventType,'link',state.page*PAGE+i)}${e.description?`<p class="event-description">${esc(e.description)}</p>`:''}<span class="muted small">${esc([words(e.category),e.process].filter(Boolean).join(' · '))}</span>${arr(e.sourceRefs).length?`<span class="source-path setting-context">${esc(arr(e.sourceRefs)[0].path?.split('/').pop())} · ${esc(location(arr(e.sourceRefs)[0]))}</span>`:''}</td><td>${esc(e.device || scopeLabel(e))}<br>${badge(e.state || 'observed')}</td></tr>`).join('')}</tbody></table>${!shown.length ? empty('No matching events') : ''}</div>${pagination(currentEvents.length)}`;
+  function timelineEvents() {
+    const events=[];let hidden=0;
+    for(const event of arr(model.diagnosticTimeline?.events)){
+      if(!inScope(event))continue;
+      if(isIgnoredEvent(event)){hidden++;continue;}
+      if(matchesNormalizedSearchText(timelineSearchText(event)))events.push(event);
+    }
+    return {events,hidden};
   }
-  function normalizedEventsView() {
-    const all=arr(model.normalizedEvents),events=all.filter(e=>{
+  function timelineTable(shown,offset) {
+    return `<table class="timeline-table"><thead><tr><th>Recorded time</th><th>Event & recorded detail</th><th>Scope / state</th></tr></thead><tbody>${shown.map((e,i)=>`<tr><td>${esc(e.timeKnown ? time(e.timestamp) : e.sourceClockLabel || e.uptime || 'Time not established')}</td><td>${button('event',e.title || e.eventType,'link',offset+i)}${e.description?`<p class="event-description">${esc(e.description)}</p>`:''}<span class="muted small">${esc([words(e.category),e.process].filter(Boolean).join(' · '))}</span>${sourceFileList(e.sourceRefs)}</td><td>${esc(e.device || scopeLabel(e))}<br>${badge(e.state || 'observed')}<span class="row-ignore">${ignoreButton(eventTypeKey(e),eventTypeLabel(e))}</span></td></tr>`).join('')}</tbody></table>`;
+  }
+  function timelineView() {
+    const {events,hidden}=timelineEvents();
+    currentEvents=events;
+    const shown=pageItems(currentEvents);
+    return `<div class="toolbar">${search('Search events')}</div><p class="results-meta" role="status">${currentEvents.length} retained events${model.diagnosticTimeline?.truncated ? ' · timeline capped by the parser' : ''}${ignoredSummary(hidden)}. Times retain their source offset; events without a comparable time are not placed on a common clock.</p><div class="panel table-scroll">${timelineTable(shown,state.page*PAGE)}${!shown.length ? empty('No matching events') : ''}</div>${pagination(currentEvents.length)}`;
+  }
+  function parsedRecords() {
+    const events=[];let hidden=0;
+    for(const e of arr(model.normalizedEvents)){
       const scoped=!state.scope ? true : state.scope==='@ums' ? isUmsEvidence(e) : e.device===state.scope || e.targetDeviceName===state.scope;
-      return scoped && matchesNormalizedSearchText(normalizedEventSearchText(e));
-    });
-    const shown=pageItems(events),eventModel=model.eventModel || {};
-    const omitted=Number(model.processing?.normalizedEventsOmitted || 0);
-    const rows=shown.map(e=>[
+      if(!scoped)continue;
+      if(isIgnoredEvent(e)){hidden++;continue;}
+      if(matchesNormalizedSearchText(normalizedEventSearchText(e)))events.push(e);
+    }
+    return {events,hidden};
+  }
+  function parsedRecordRows(shown) {
+    return shown.map(e=>[
       `${esc(e.timestampText || e.timestamp || e.originalTimestampText || 'Time not recorded')}<span class="setting-context">${esc(e.clockType==='unqualified'?'Source-local clock; offset unknown':e.clockDomain || e.clockType || 'Clock domain not recorded')}${e.bootId?'<br>Boot '+esc(e.bootId):''}</span>`,
       `<strong>${esc(e.eventType || words(e.diagnosticDomain) || e.loggedLevel || 'Log record')}</strong><p class="event-description">${esc((e.message || '').length>360?(e.message || '').slice(0,360)+'… [shortened]':e.message || 'No message retained.')}</p><span class="muted small">${esc([e.processName,e.logger,e.serviceFamily].filter(Boolean).join(' · '))}</span>`,
-      `${esc(e.device || e.targetDeviceName || scopeLabel(e))}<span class="setting-context">${esc(e.archive || arr(e.archiveChain).join(' / '))}<br>${esc(e.path || 'Source path not recorded')} · ${esc(location(e))}</span>`,
+      `${esc(e.device || e.targetDeviceName || scopeLabel(e))}<span class="source-path setting-context"><span class="context-label">Source file</span> ${esc(e.archive || arr(e.archiveChain).join(' / '))}${e.archive || arr(e.archiveChain).length?' › ':''}${esc(e.path || 'Source path not recorded')} · ${esc(location(e))}</span>`,
       `Level ${esc(e.loggedLevel || (e.priority!=null?e.priority:'not recorded'))}<span class="setting-context">${esc(e.rawLineCount ?? 1)} raw line${e.rawLineCount===1?'':'s'} · ${esc(e.sourceCopyCount ?? 1)} source copies · ${esc(e.collectionCopyCount ?? 1)} collection copies</span>`,
-      inspectButton('Open record',e,e.eventType || e.processName || 'Parsed event')
+      `${inspectButton('Open record',e,e.eventType || e.processName || 'Parsed event')}<span class="row-ignore">${ignoreButton(eventTypeKey(e),eventTypeLabel(e))}</span>`
     ]);
-    return `<div class="toolbar">${search('Search message, event ID, boot, process or source')}</div><p class="results-meta" role="status">${events.length.toLocaleString()} retained parsed records in this scope; ${Number(eventModel.canonicalEventCount || 0).toLocaleString()} canonical events were observed overall.${eventModel.completeInputHistory===false?' This is a bounded selection, not the complete input history.':''}${omitted?` ${omitted.toLocaleString()} normalized records were omitted by the presentation limit.`:''} Long messages are shortened; open a record for its full retained text. Source clocks may not be directly comparable. This view does not represent every original log line.</p><div class="panel">${reportTable(['Recorded time / clock','Event / message','Device / source','Level / retained counts',''],rows,'timeline-table')}${!shown.length?empty('No matching parsed records'):''}</div>${pagination(events.length)}`;
+  }
+  function searchView() {
+    const box=`<div class="toolbar">${search('Search findings, events, messages and source files, e.g. license')}</div>`;
+    const tips='All words must match, in any order. Word endings are ignored, so “licensing” also finds “license”. Put text in quotes for an exact phrase.';
+    if(!normalizedSearchQuery)return `${box}<div class="panel"><div class="empty"><strong>Search the whole report</strong>${esc(tips)} Results cover findings, timeline events and parsed log records. For settings and profiles, use Find evidence (Ctrl/Cmd+K).</div></div>`;
+    const limit=10;
+    const findings=groups.filter(g=>matchesNormalizedSearchText(findingSearchText(g)));
+    const timeline=timelineEvents(),records=parsedRecords();
+    currentEvents=timeline.events;
+    const hidden=timeline.hidden+records.hidden+ignoredFindingCount;
+    const more=(count,target,label)=>count>limit?`<div class="pager"><span>Showing ${limit} of ${count.toLocaleString()}</span>${button('search-open',`See all ${count.toLocaleString()} in ${label}`,'link',target)}</div>`:'';
+    const section=(id,title,count,body)=>`<section class="panel search-section" id="${id}"><div class="panel-head"><h2>${esc(title)} · ${count.toLocaleString()}</h2></div>${body}</section>`;
+    const total=findings.length+timeline.events.length+records.events.length;
+    const skipped=searchSkippedWords.length?` Common words ignored: ${searchSkippedWords.map(word=>`“${word}”`).join(', ')}.`:'';
+    return `${box}<p class="results-meta" role="status">${total.toLocaleString()} matches for “${esc(state.query.trim())}”${ignoredSummary(hidden)}.${esc(skipped)} ${esc(tips)}</p>${section('search-findings','Findings',findings.length,findings.length?findings.slice(0,limit).map(g=>row(g,true)).join('')+more(findings.length,'findings','Findings'):empty('No matching findings'))}${section('search-timeline','Timeline events',timeline.events.length,timeline.events.length?`<div class="table-scroll">${timelineTable(timeline.events.slice(0,limit),0)}</div>${more(timeline.events.length,'timeline','Timeline')}`:empty('No matching timeline events'))}${section('search-records','Parsed log records',records.events.length,records.events.length?reportTable(['Recorded time / clock','Event / message','Device / source','Level / retained counts',''],parsedRecordRows(records.events.slice(0,limit)),'timeline-table')+more(records.events.length,'records','Parsed records'):empty('No matching parsed records'))}`;
+  }
+  function normalizedEventsView() {
+    const {events,hidden}=parsedRecords();
+    const shown=pageItems(events),eventModel=model.eventModel || {};
+    const omitted=Number(model.processing?.normalizedEventsOmitted || 0);
+    const rows=parsedRecordRows(shown);
+    return `<div class="toolbar">${search('Search message, event ID, boot, process or source')}</div><p class="results-meta" role="status">${events.length.toLocaleString()} retained parsed records in this scope${ignoredSummary(hidden)}; ${Number(eventModel.canonicalEventCount || 0).toLocaleString()} canonical events were observed overall.${eventModel.completeInputHistory===false?' This is a bounded selection, not the complete input history.':''}${omitted?` ${omitted.toLocaleString()} normalized records were omitted by the presentation limit.`:''} Long messages are shortened; open a record for its full retained text. Source clocks may not be directly comparable. This view does not represent every original log line.</p><div class="panel">${reportTable(['Recorded time / clock','Event / message','Device / source','Level / retained counts',''],rows,'timeline-table')}${!shown.length?empty('No matching parsed records'):''}</div>${pagination(events.length)}`;
   }
   function activityView() {
     const connections=arr(model.rmagentConnections).filter(x=>inScope(x) && matches([x.device,x.target,x.state,x.archive].join(' ')));
@@ -17048,7 +17157,7 @@ function mountLogReview(root, model) {
     trees.clear();treeId=0;inspections.clear();
     groupFindings();
     activateFinderScope(state.scope);
-    const viewNames = {overview:'Overview',findings:'Findings',...(devices.length?{history:'Update history'}:{}),configuration:devices.length?'Devices & settings':'Profiles & settings',evidence:'Evidence'};
+    const viewNames = {overview:'Overview',findings:'Findings',...(devices.length?{history:'Update history'}:{}),configuration:devices.length?'Devices & settings':'Profiles & settings',evidence:'Evidence',search:'Search'};
     const partial = partialInputCount;
     const warnings = arr(model.warnings).length+Math.max(0,Number(model.processing?.warningsOmitted)||0);
     const hasDeviceLogs=arr(model.deviceSnapshots).length>0,hasUmsLogs=arr(model.umsSnapshots).length>0;
@@ -17059,7 +17168,7 @@ function mountLogReview(root, model) {
     if(arr(model.configurationExports).length)sourceParts.push('UMS profile exports');
     const sourceType=sourceParts.join(' · ') || null;
     const umsScopeLabel='UMS evidence';
-    const scopeFilterVisible=state.view==='overview' || state.view==='findings' || state.view==='evidence' && ['timeline','records','activity','guidance'].includes(state.evidence);
+    const scopeFilterVisible=state.view==='overview' || state.view==='findings' || state.view==='search' || state.view==='evidence' && ['timeline','records','activity','guidance'].includes(state.evidence);
     const activeScope=scopeFilterVisible && state.scope?`Scope: ${state.scope==='@ums'?umsScopeLabel:state.scope}`:null;
     const subtitle = [sourceType,devices.length ? `${devices.length} device${devices.length===1?'':'s'}` : null,environments.length ? `${environments.length} UMS environment${environments.length===1?'':'s'}` : null,activeScope,`${arr(model.inputs).length} collection${arr(model.inputs).length===1?'':'s'}`].filter(Boolean).join(' · ');
     const allScopesLabel=devices.length && hasUmsContent?'All devices & UMS':devices.length?'All devices':hasUmsContent?'All UMS evidence':'All findings';
@@ -17070,7 +17179,7 @@ function mountLogReview(root, model) {
       : null;
     const compareLabel=comparisonDevice?.name===currentComparisonDevice?.name?'Compare captures':`Compare ${comparisonDevice?.name || 'captures'}`;
     const distinctDeviceCandidates=devices.filter(device=>(deviceSnapshotsByName.get(device.name)?.snapshots||[]).some(snapshot=>snapshot.snapshotId));
-    root.innerHTML=`<div class="report-heading"><div><h1>${viewNames[state.view]}</h1><p>${esc(subtitle)}</p></div><div class="report-heading-actions">${comparisonDevice?button('device-compare',compareLabel,'action',comparisonDevice.name):''}${distinctDeviceCandidates.length>1?button('devices-compare','Compare devices','action') : ''}<button class="finder-open" data-action="open-evidence-finder" aria-keyshortcuts="Control+K Meta+K"><span>Find evidence</span><kbd>Ctrl/Cmd+K</kbd></button>${scopeFilterVisible ? `<select id="scope-filter" aria-label="Report scope">${option('',allScopesLabel,state.scope)}${devices.map(d=>option(d.name,d.name,state.scope)).join('')}${hasUmsContent?option('@ums',umsScopeLabel,state.scope):''}</select>` : ''}</div></div><nav class="nav" aria-label="Report views">${Object.entries(viewNames).map(([v,l])=>`<button data-action="view" data-value="${v}"${state.view === v ? ' aria-current="page"' : ''}>${l}</button>`).join('')}</nav>${partial || warnings ? `<div class="notice"><span>${partial ? `${partial} collection${partial===1?'':'s'} need coverage review` : 'Processing notes'}${warnings ? ' · '+warnings+' note'+(warnings===1?'':'s') : ''}</span>${button('coverage','Review coverage','')}</div>` : ''}<section id="view-content" aria-label="${viewNames[state.view]}">${state.view==='overview'?overview():state.view==='findings'?findingsView():state.view==='configuration'?configurationView():state.view==='history'?updateHistoryView():evidenceView()}</section><footer class="review-footer"><span>IGEL parser ${esc(model.parser?.version || '')}${model.parser?.generatedAt?' · Generated '+esc(time(model.parser.generatedAt)):''}</span><span>This report uses captured logs, not live device health.</span></footer>`;
+    root.innerHTML=`<div class="report-heading"><div><h1>${viewNames[state.view]}</h1><p>${esc(subtitle)}</p></div><div class="report-heading-actions">${state.view!=='search'?`<input class="search global-search" type="search" id="global-search" aria-label="Search the whole report" aria-describedby="global-search-hint" placeholder="Search report, e.g. license" autocomplete="off"><span id="global-search-hint" hidden>Press Enter to search findings, timeline events and parsed records.</span>`:''}${comparisonDevice?button('device-compare',compareLabel,'action',comparisonDevice.name):''}${distinctDeviceCandidates.length>1?button('devices-compare','Compare devices','action') : ''}<button class="finder-open" data-action="open-evidence-finder" aria-keyshortcuts="Control+K Meta+K"><span>Find evidence</span><kbd>Ctrl/Cmd+K</kbd></button>${scopeFilterVisible ? `<select id="scope-filter" aria-label="Report scope">${option('',allScopesLabel,state.scope)}${devices.map(d=>option(d.name,d.name,state.scope)).join('')}${hasUmsContent?option('@ums',umsScopeLabel,state.scope):''}</select>` : ''}</div></div><nav class="nav" aria-label="Report views">${Object.entries(viewNames).map(([v,l])=>`<button data-action="view" data-value="${v}"${state.view === v ? ' aria-current="page"' : ''}>${l}</button>`).join('')}</nav>${partial || warnings ? `<div class="notice"><span>${partial ? `${partial} collection${partial===1?'':'s'} need coverage review` : 'Processing notes'}${warnings ? ' · '+warnings+' note'+(warnings===1?'':'s') : ''}</span>${button('coverage','Review coverage','')}</div>` : ''}${lastIgnored?`<div class="notice ignore-notice" role="status"><span>Hidden all “${esc(lastIgnored.label)}” items from this report.</span>${button('restore-type','Undo','',lastIgnored.key)}</div>`:''}<section id="view-content" aria-label="${viewNames[state.view]}">${state.view==='overview'?overview():state.view==='findings'?findingsView():state.view==='search'?searchView():state.view==='configuration'?configurationView():state.view==='history'?updateHistoryView():evidenceView()}</section><footer class="review-footer"><span>IGEL parser ${esc(model.parser?.version || '')}${model.parser?.generatedAt?' · Generated '+esc(time(model.parser.generatedAt)):''}</span><span>This report uses captured logs, not live device health.</span></footer>`;
     updateScrollableTableAccess();
   }
   window.addEventListener('resize', updateScrollableTableAccess, { passive: true });
@@ -17085,6 +17194,27 @@ function mountLogReview(root, model) {
     if(action==='finder-result'){openFinderResult(value);return;}
     if(action==='finder-source'){openFinderSource(value);return;}
     if(action==='copy-evidence'){void copyEvidence(el);return;}
+    if(action!=='ignore-type')lastIgnored=null;
+    if(action==='ignore-type'){
+      const label=el.dataset.label || value;
+      ignoredTypes.set(value,label);lastIgnored={key:value,label};ignoredTypesChanged();
+      if(dialog.open)dialog.close();
+      render();root.querySelector('.ignore-notice button')?.focus({preventScroll:true});return;
+    }
+    if(action==='restore-type'||action==='restore-all-types'){
+      if(action==='restore-all-types')ignoredTypes.clear();else ignoredTypes.delete(value);
+      ignoredTypesChanged();render();
+      const body=dialog.open?dialog.querySelector('.dialog-body'):null;
+      if(body){body.innerHTML=ignoredTypesBody();dialog.querySelector('#dialog-title')?.focus({preventScroll:true});}
+      else root.querySelector('.nav [aria-current]')?.focus({preventScroll:true});
+      return;
+    }
+    if(action==='manage-ignored'){openEvidence('Ignored types',ignoredTypesBody(),'Hidden from this report');return;}
+    if(action==='search-open'){
+      if(value==='findings'){state.view='findings';state.filter='all';state.domain='';}
+      else {state.view='evidence';state.evidence=value==='timeline'?'timeline':'records';}
+      state.page=0;render();root.querySelector('#review-search')?.focus({preventScroll:true});return;
+    }
     if(action==='copy-device-setting'){
       const payload=[value,el.dataset.layer||''].join('\n');let copied=false;
       try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(payload);copied=true;}}catch{}
@@ -17204,6 +17334,15 @@ function mountLogReview(root, model) {
     else if(id==='coverage-filter')state.coverageFilter=value;
     else return;
     state.page=0;render();root.querySelector('#'+id)?.focus({preventScroll:true});
+  });
+  root.addEventListener('keydown',event=>{
+    if(event.target.id!=='global-search' || event.key!=='Enter' || event.isComposing)return;
+    event.preventDefault();
+    const query=event.target.value;
+    if(!query.trim())return;
+    lastIgnored=null;state.view='search';state.page=0;setSearchQuery(query);render();
+    const input=root.querySelector('#review-search');
+    input?.focus({preventScroll:true});input?.setSelectionRange(input.value.length,input.value.length);
   });
   let searchTimer;
   root.addEventListener('input',event=>{
